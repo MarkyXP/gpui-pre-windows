@@ -1299,27 +1299,32 @@ impl WindowsWindowInner {
             return None;
         }
 
-        let callback = self.state.callbacks.hit_test_window_control.take();
-        let drag_area = if let Some(mut callback) = callback {
+        // (in a task the app is held and the callback cannot borrow it: the last answer stands in, see `reentry`)
+        let callback = if crate::reentry::in_task() { None } else { self.state.callbacks.hit_test_window_control.take() };
+        let area = if let Some(mut callback) = callback {
             let area = callback();
             self.state
                 .callbacks
                 .hit_test_window_control
                 .set(Some(callback));
-            area.and_then(|area| match area {
-                WindowControlArea::Drag if self.is_movable => Some(HTCAPTION as _),
-                WindowControlArea::Drag => None,
-                WindowControlArea::Close => Some(HTCLOSE as _),
-                WindowControlArea::Max if self.is_resizable => Some(HTMAXBUTTON as _),
-                WindowControlArea::Max if self.is_movable => Some(HTCAPTION as _),
-                WindowControlArea::Max => Some(HTNOWHERE as _),
-                WindowControlArea::Min if self.is_minimizable => Some(HTMINBUTTON as _),
-                WindowControlArea::Min if self.is_movable => Some(HTCAPTION as _),
-                WindowControlArea::Min => Some(HTNOWHERE as _),
-            })
+            self.state.last_control_area.set(area);
+            area
+        } else if crate::reentry::in_task() {
+            self.state.last_control_area.get()
         } else {
             None
         };
+        let drag_area = area.and_then(|area| match area {
+            WindowControlArea::Drag if self.is_movable => Some(HTCAPTION as _),
+            WindowControlArea::Drag => None,
+            WindowControlArea::Close => Some(HTCLOSE as _),
+            WindowControlArea::Max if self.is_resizable => Some(HTMAXBUTTON as _),
+            WindowControlArea::Max if self.is_movable => Some(HTCAPTION as _),
+            WindowControlArea::Max => Some(HTNOWHERE as _),
+            WindowControlArea::Min if self.is_minimizable => Some(HTMINBUTTON as _),
+            WindowControlArea::Min if self.is_movable => Some(HTCAPTION as _),
+            WindowControlArea::Min => Some(HTNOWHERE as _),
+        });
 
         if !self.hide_title_bar {
             // If the OS draws the title bar, we don't need to handle hit test messages.

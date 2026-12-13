@@ -322,7 +322,11 @@ impl WindowsWindowInner {
                 )?);
             }
         }
-        if let Some(mut callback) = self.state.callbacks.moved.take() {
+        // (in a task the app is held: the move is told when the task ends, see `reentry`, and calling now only logged "RefCell
+        // already borrowed")
+        if !crate::reentry::in_task()
+            && let Some(mut callback) = self.state.callbacks.moved.take()
+        {
             callback();
             self.state.callbacks.moved.set(Some(callback));
         }
@@ -403,7 +407,10 @@ impl WindowsWindowInner {
                 .invalidate_devices
                 .store(true, std::sync::atomic::Ordering::Release);
         }
-        if let Some(mut callback) = self.state.callbacks.resize.take() {
+        // (in a task the app is held: the size is told when the task ends, see `reentry`)
+        if !crate::reentry::in_task()
+            && let Some(mut callback) = self.state.callbacks.resize.take()
+        {
             callback(new_logical_size, scale_factor);
             self.state.callbacks.resize.set(Some(callback));
         }
